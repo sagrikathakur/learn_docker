@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import { initDb } from './src/config/initDb.js';
+import authRoutes from './src/routes/authRoutes.js';
 import songRoutes from './src/routes/songRoutes.js';
 import albumRoutes from './src/routes/albumRoutes.js';
 import playlistRoutes from './src/routes/playlistRoutes.js';
@@ -20,6 +21,7 @@ app.use(express.json());
 initDb();
 
 // API Routes
+app.use('/api/auth', authRoutes);
 app.use('/api/songs', songRoutes);
 app.use('/api/albums', albumRoutes);
 app.use('/api/playlists', playlistRoutes);

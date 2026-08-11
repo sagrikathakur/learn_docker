@@ -2,6 +2,17 @@ import { query } from './db.js';
 
 export const initDb = async () => {
   try {
+    // Create Users Table
+    await query(`
+      CREATE TABLE IF NOT EXISTS users (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(255) NOT NULL,
+        email VARCHAR(255) UNIQUE NOT NULL,
+        password VARCHAR(255) NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+    `);
+
     // Create Albums Table
     await query(`
       CREATE TABLE IF NOT EXISTS albums (
@@ -28,12 +39,13 @@ export const initDb = async () => {
       );
     `);
 
-    // Create Playlists Table
+    // Create Playlists Table (with optional user_id link)
     await query(`
       CREATE TABLE IF NOT EXISTS playlists (
         id SERIAL PRIMARY KEY,
         name VARCHAR(255) NOT NULL,
         desc_text TEXT,
+        user_id INT REFERENCES users(id) ON DELETE CASCADE,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       );
     `);
@@ -47,7 +59,7 @@ export const initDb = async () => {
       );
     `);
 
-    console.log('Database tables verified / created successfully.');
+    console.log('Database schema & tables initialized in Neon PostgreSQL successfully.');
 
     // Seed default albums if table is empty
     const albumCount = await query('SELECT COUNT(*) FROM albums');

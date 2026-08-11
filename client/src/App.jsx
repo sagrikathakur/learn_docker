@@ -5,18 +5,37 @@ import {
   fetchSongsFromApi,
   fetchAlbumsFromApi,
   fetchPlaylistsFromApi,
-  createPlaylistApi
+  createPlaylistApi,
+  updatePlaylistApi,
+  deletePlaylistApi,
+  registerUserApi,
+  loginUserApi
 } from './services/api.js'
 
 function App() {
   const [songsList, setSongsList] = useState(songsData)
   const [albumsList, setAlbumsList] = useState(albumsData)
   const [playlistsList, setPlaylistsList] = useState([])
-  const [isBackendConnected, setIsBackendConnected] = useState(false)
-  const [isCreatingPlaylist, setIsCreatingPlaylist] = useState(false)
-  const [newPlaylistName, setNewPlaylistName] = useState('')
-  const [newPlaylistDesc, setNewPlaylistDesc] = useState('')
 
+  // Auth State
+  const [user, setUser] = useState(() => {
+    const savedUser = localStorage.getItem('user')
+    return savedUser ? JSON.parse(savedUser) : null
+  })
+  const [authModalOpen, setAuthModalOpen] = useState(false)
+  const [authMode, setAuthMode] = useState('login') // 'login' | 'register'
+  const [authName, setAuthName] = useState('')
+  const [authEmail, setAuthEmail] = useState('')
+  const [authPassword, setAuthPassword] = useState('')
+  const [authError, setAuthError] = useState('')
+
+  // Playlist Modals State
+  const [isCreatingPlaylist, setIsCreatingPlaylist] = useState(false)
+  const [playlistName, setPlaylistName] = useState('')
+  const [playlistDesc, setPlaylistDesc] = useState('')
+  const [editingPlaylist, setEditingPlaylist] = useState(null)
+
+  // Audio Player State
   const [track, setTrack] = useState(songsData[0])
   const [isPlaying, setIsPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
@@ -26,17 +45,22 @@ function App() {
 
   const audioRef = useRef(null)
 
-  // Fetch backend data from PostgreSQL Express API on mount
+  // Load playlists from Backend API
+  const loadPlaylists = async () => {
+    const apiPlaylists = await fetchPlaylistsFromApi()
+    if (apiPlaylists) {
+      setPlaylistsList(apiPlaylists)
+    }
+  }
+
+  // Initial Data Fetch
   useEffect(() => {
     const loadBackendData = async () => {
       const isHealthy = await fetchHealthStatus()
-      setIsBackendConnected(isHealthy)
-
       if (isHealthy) {
-        const [apiSongs, apiAlbums, apiPlaylists] = await Promise.all([
+        const [apiSongs, apiAlbums] = await Promise.all([
           fetchSongsFromApi(),
-          fetchAlbumsFromApi(),
-          fetchPlaylistsFromApi()
+          fetchAlbumsFromApi()
         ])
 
         if (apiSongs && apiSongs.length > 0) {
@@ -48,9 +72,7 @@ function App() {
           setAlbumsList(apiAlbums)
         }
 
-        if (apiPlaylists) {
-          setPlaylistsList(apiPlaylists)
-        }
+        await loadPlaylists()
       }
     }
 
@@ -63,6 +85,7 @@ function App() {
     }
   }, [volume])
 
+  // Player Handlers
   const togglePlay = () => {
     if (!audioRef.current) return
     if (isPlaying) {
@@ -117,25 +140,73 @@ function App() {
     }
   }
 
-  const handleCreatePlaylist = async (e) => {
+  // Auth Handlers
+  const handleAuthSubmit = async (e) => {
     e.preventDefault()
-    if (!newPlaylistName.trim()) return
+    setAuthError('')
 
-    if (isBackendConnected) {
-      const created = await createPlaylistApi(newPlaylistName, newPlaylistDesc)
-      if (created) {
-        setPlaylistsList((prev) => [...prev, created])
-      }
+    let res
+    if (authMode === 'register') {
+      res = await registerUserApi(authName, authEmail, authPassword)
     } else {
-      setPlaylistsList((prev) => [
-        ...prev,
-        { id: Date.now(), name: newPlaylistName, desc: newPlaylistDesc }
-      ])
+      res = await loginUserApi(authEmail, authPassword)
     }
 
-    setNewPlaylistName('')
-    setNewPlaylistDesc('')
+    if (res && res.success) {
+      localStorage.setItem('token', res.token)
+      localStorage.setItem('user', JSON.stringify(res.user))
+      setUser(res.user)
+      setAuthModalOpen(false)
+      setAuthName('')
+      setAuthEmail('')
+      setAuthPassword('')
+      await loadPlaylists()
+    } else {
+      setAuthError(res.message || 'Authentication failed')
+    }
+  }
+
+  const handleLogout = () => {
+    localStorage.removeItem('token')
+    localStorage.removeItem('user')
+    setUser(null)
+    loadPlaylists()
+  }
+
+  // Playlist CRUD Handlers
+  const handleSavePlaylist = async (e) => {
+    e.preventDefault()
+    if (!playlistName.trim()) return
+
+    if (editingPlaylist) {
+      // Update Playlist
+      await updatePlaylistApi(editingPlaylist.id, playlistName, playlistDesc)
+    } else {
+      // Create Playlist
+      await createPlaylistApi(playlistName, playlistDesc)
+    }
+
+    setPlaylistName('')
+    setPlaylistDesc('')
     setIsCreatingPlaylist(false)
+    setEditingPlaylist(null)
+    await loadPlaylists()
+  }
+
+  const handleOpenEditPlaylist = (e, pl) => {
+    e.stopPropagation()
+    setEditingPlaylist(pl)
+    setPlaylistName(pl.name)
+    setPlaylistDesc(pl.desc || '')
+    setIsCreatingPlaylist(true)
+  }
+
+  const handleDeletePlaylist = async (e, id) => {
+    e.stopPropagation()
+    if (window.confirm('Are you sure you want to delete this playlist?')) {
+      await deletePlaylistApi(id)
+      await loadPlaylists()
+    }
   }
 
   const formatTime = (time) => {
@@ -186,42 +257,68 @@ function App() {
               <div className="flex items-center gap-3">
                 <img
                   src={assets.plus_icon}
-                  onClick={() => setIsCreatingPlaylist(true)}
+                  onClick={() => {
+                    setEditingPlaylist(null)
+                    setPlaylistName('')
+                    setPlaylistDesc('')
+                    setIsCreatingPlaylist(true)
+                  }}
                   className="w-4 hover:brightness-200 cursor-pointer"
                   title="Create Playlist"
                   alt="Add"
                 />
-                <img src={assets.arrow_icon} className="w-4 hover:brightness-200 cursor-pointer" alt="More" />
               </div>
             </div>
 
-            {/* User Playlists List */}
-            {playlistsList.length > 0 && (
+            {/* User Playlists List with Edit & Delete */}
+            {playlistsList.length > 0 ? (
               <div className="flex flex-col gap-2">
                 <p className="text-xs text-gray-400 font-semibold uppercase tracking-wider">Playlists</p>
                 {playlistsList.map((pl) => (
                   <div
                     key={pl.id}
-                    className="p-2.5 bg-[#181818] hover:bg-[#282828] rounded-md cursor-pointer transition flex flex-col"
+                    className="p-2.5 bg-[#181818] hover:bg-[#282828] rounded-md cursor-pointer transition flex items-center justify-between group"
                   >
-                    <p className="font-bold text-xs text-white truncate">{pl.name}</p>
-                    <p className="text-[11px] text-gray-400 truncate">{pl.desc || 'Custom Playlist'}</p>
+                    <div className="truncate flex-1 pr-2">
+                      <p className="font-bold text-xs text-white truncate">{pl.name}</p>
+                      <p className="text-[11px] text-gray-400 truncate">{pl.desc || 'Custom Playlist'}</p>
+                    </div>
+                    <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition">
+                      <button
+                        onClick={(e) => handleOpenEditPlaylist(e, pl)}
+                        className="text-xs text-gray-300 hover:text-white"
+                        title="Edit Playlist"
+                      >
+                        ✎
+                      </button>
+                      <button
+                        onClick={(e) => handleDeletePlaylist(e, pl.id)}
+                        className="text-xs text-red-400 hover:text-red-300"
+                        title="Delete Playlist"
+                      >
+                        ✕
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
+            ) : (
+              <div className="bg-[#242424] p-4 rounded-lg flex flex-col gap-2">
+                <p className="font-bold text-sm">Create your first playlist</p>
+                <p className="text-xs text-gray-300">It's easy, we'll help you</p>
+                <button
+                  onClick={() => {
+                    setEditingPlaylist(null)
+                    setPlaylistName('')
+                    setPlaylistDesc('')
+                    setIsCreatingPlaylist(true)
+                  }}
+                  className="bg-white text-black font-semibold text-xs py-1.5 px-4 rounded-full mt-2 w-max hover:scale-105 transition"
+                >
+                  Create playlist
+                </button>
+              </div>
             )}
-
-            {/* Quick Cards */}
-            <div className="bg-[#242424] p-4 rounded-lg flex flex-col gap-2">
-              <p className="font-bold text-sm">Create your playlist</p>
-              <p className="text-xs text-gray-300">It's easy, we'll help you</p>
-              <button
-                onClick={() => setIsCreatingPlaylist(true)}
-                className="bg-white text-black font-semibold text-xs py-1.5 px-4 rounded-full mt-2 w-max hover:scale-105 transition"
-              >
-                Create playlist
-              </button>
-            </div>
           </div>
         </div>
 
@@ -238,7 +335,7 @@ function App() {
               </div>
             </div>
 
-            {/* Tabs & User Actions */}
+            {/* Tabs & Authentication Actions */}
             <div className="flex items-center gap-3">
               <div className="flex gap-2">
                 <button
@@ -259,9 +356,42 @@ function App() {
                 </button>
               </div>
 
-              <div className="w-7 h-7 rounded-full bg-emerald-500 text-black font-bold text-xs flex items-center justify-center cursor-pointer">
-                S
-              </div>
+              {/* User Login/Logout UI */}
+              {user ? (
+                <div className="flex items-center gap-3">
+                  <span className="text-xs font-semibold text-gray-200">Hi, {user.name}</span>
+                  <button
+                    onClick={handleLogout}
+                    className="bg-[#242424] hover:bg-[#333] text-white text-xs font-semibold py-1.5 px-3 rounded-full border border-gray-600"
+                  >
+                    Logout
+                  </button>
+                  <div className="w-7 h-7 rounded-full bg-emerald-500 text-black font-bold text-xs flex items-center justify-center">
+                    {user.name ? user.name[0].toUpperCase() : 'U'}
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => {
+                      setAuthMode('register')
+                      setAuthModalOpen(true)
+                    }}
+                    className="text-xs font-semibold text-gray-300 hover:text-white px-3 py-1.5"
+                  >
+                    Sign up
+                  </button>
+                  <button
+                    onClick={() => {
+                      setAuthMode('login')
+                      setAuthModalOpen(true)
+                    }}
+                    className="bg-white text-black text-xs font-bold py-1.5 px-4 rounded-full hover:scale-105 transition"
+                  >
+                    Log in
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
@@ -426,20 +556,22 @@ function App() {
         </div>
       </div>
 
-      {/* Create Playlist Modal */}
+      {/* Create / Edit Playlist Modal */}
       {isCreatingPlaylist && (
         <div className="absolute inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-[#181818] border border-[#282828] rounded-xl p-6 w-full max-w-md shadow-2xl flex flex-col gap-4">
-            <h3 className="font-bold text-lg text-white">Create New Playlist</h3>
-            <form onSubmit={handleCreatePlaylist} className="flex flex-col gap-3">
+            <h3 className="font-bold text-lg text-white">
+              {editingPlaylist ? 'Edit Playlist' : 'Create New Playlist'}
+            </h3>
+            <form onSubmit={handleSavePlaylist} className="flex flex-col gap-3">
               <div>
                 <label className="text-xs text-gray-300 mb-1 block">Playlist Name</label>
                 <input
                   type="text"
                   required
                   placeholder="My Awesome Playlist"
-                  value={newPlaylistName}
-                  onChange={(e) => setNewPlaylistName(e.target.value)}
+                  value={playlistName}
+                  onChange={(e) => setPlaylistName(e.target.value)}
                   className="w-full bg-[#282828] border border-[#383838] rounded p-2 text-sm text-white focus:outline-none focus:border-emerald-500"
                 />
               </div>
@@ -448,15 +580,18 @@ function App() {
                 <input
                   type="text"
                   placeholder="Songs for morning coding sessions"
-                  value={newPlaylistDesc}
-                  onChange={(e) => setNewPlaylistDesc(e.target.value)}
+                  value={playlistDesc}
+                  onChange={(e) => setPlaylistDesc(e.target.value)}
                   className="w-full bg-[#282828] border border-[#383838] rounded p-2 text-sm text-white focus:outline-none focus:border-emerald-500"
                 />
               </div>
               <div className="flex items-center justify-end gap-3 mt-2">
                 <button
                   type="button"
-                  onClick={() => setIsCreatingPlaylist(false)}
+                  onClick={() => {
+                    setIsCreatingPlaylist(false)
+                    setEditingPlaylist(null)
+                  }}
                   className="px-4 py-2 rounded-full text-xs font-semibold text-gray-300 hover:text-white bg-[#282828] hover:bg-[#333]"
                 >
                   Cancel
@@ -465,10 +600,111 @@ function App() {
                   type="submit"
                   className="px-4 py-2 rounded-full text-xs font-semibold bg-emerald-500 text-black hover:bg-emerald-400"
                 >
-                  Save Playlist
+                  {editingPlaylist ? 'Update Playlist' : 'Save Playlist'}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Auth (Login / Register) Modal */}
+      {authModalOpen && (
+        <div className="absolute inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-[#181818] border border-[#282828] rounded-xl p-6 w-full max-w-md shadow-2xl flex flex-col gap-4">
+            <h3 className="font-bold text-lg text-white">
+              {authMode === 'login' ? 'Log in to Spotify' : 'Sign up for free'}
+            </h3>
+
+            {authError && (
+              <div className="bg-red-950/80 border border-red-800 text-red-300 text-xs p-2.5 rounded">
+                {authError}
+              </div>
+            )}
+
+            <form onSubmit={handleAuthSubmit} className="flex flex-col gap-3">
+              {authMode === 'register' && (
+                <div>
+                  <label className="text-xs text-gray-300 mb-1 block">Full Name</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="John Doe"
+                    value={authName}
+                    onChange={(e) => setAuthName(e.target.value)}
+                    className="w-full bg-[#282828] border border-[#383838] rounded p-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+              )}
+              <div>
+                <label className="text-xs text-gray-300 mb-1 block">Email address</label>
+                <input
+                  type="email"
+                  required
+                  placeholder="name@domain.com"
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                  className="w-full bg-[#282828] border border-[#383838] rounded p-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+              <div>
+                <label className="text-xs text-gray-300 mb-1 block">Password</label>
+                <input
+                  type="password"
+                  required
+                  placeholder="••••••••"
+                  value={authPassword}
+                  onChange={(e) => setAuthPassword(e.target.value)}
+                  className="w-full bg-[#282828] border border-[#383838] rounded p-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-between mt-3">
+                <button
+                  type="button"
+                  onClick={() => setAuthModalOpen(false)}
+                  className="text-xs font-semibold text-gray-400 hover:text-white"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 rounded-full text-xs font-bold bg-emerald-500 text-black hover:bg-emerald-400 transition"
+                >
+                  {authMode === 'login' ? 'Log In' : 'Sign Up'}
+                </button>
+              </div>
+            </form>
+
+            <div className="text-center text-xs text-gray-400 mt-2">
+              {authMode === 'login' ? (
+                <p>
+                  Don't have an account?{' '}
+                  <span
+                    onClick={() => {
+                      setAuthError('')
+                      setAuthMode('register')
+                    }}
+                    className="text-emerald-400 cursor-pointer underline"
+                  >
+                    Sign up
+                  </span>
+                </p>
+              ) : (
+                <p>
+                  Already have an account?{' '}
+                  <span
+                    onClick={() => {
+                      setAuthError('')
+                      setAuthMode('login')
+                    }}
+                    className="text-emerald-400 cursor-pointer underline"
+                  >
+                    Log in
+                  </span>
+                </p>
+              )}
+            </div>
           </div>
         </div>
       )}
