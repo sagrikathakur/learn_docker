@@ -1,8 +1,18 @@
 import { AlbumModel } from '../models/albumModel.js';
+import { fetchExternalAlbums } from '../services/externalMusicService.js';
 
 export const getAlbums = async (req, res, next) => {
   try {
-    const albums = await AlbumModel.findAll();
+    const { q } = req.query;
+    let albums = [];
+
+    try {
+      albums = await fetchExternalAlbums(q);
+    } catch (extError) {
+      console.warn('External album fetch failed, falling back to database:', extError.message);
+      albums = await AlbumModel.findAll();
+    }
+
     res.json({ success: true, count: albums.length, data: albums });
   } catch (error) {
     next(error);

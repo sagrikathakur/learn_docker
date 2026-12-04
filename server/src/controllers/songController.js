@@ -1,14 +1,25 @@
 import { SongModel } from '../models/songModel.js';
+import {
+  fetchExternalSongs,
+  fetchExternalAlbumSongs
+} from '../services/externalMusicService.js';
 
 export const getSongs = async (req, res, next) => {
   try {
-    const { albumId } = req.query;
-    let songs;
-    if (albumId) {
-      songs = await SongModel.findByAlbum(albumId);
-    } else {
-      songs = await SongModel.findAll();
+    const { albumId, q } = req.query;
+    let songs = [];
+
+    try {
+      songs = albumId
+        ? await fetchExternalAlbumSongs(albumId)
+        : await fetchExternalSongs(q);
+    } catch (extError) {
+      console.warn('External song fetch failed, falling back to database:', extError.message);
+      songs = albumId
+        ? await SongModel.findByAlbum(albumId)
+        : await SongModel.findAll();
     }
+
     res.json({ success: true, count: songs.length, data: songs });
   } catch (error) {
     next(error);

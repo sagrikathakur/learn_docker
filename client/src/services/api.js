@@ -1,4 +1,35 @@
 const API_BASE_URL = '/api';
+const ITUNES_BASE_URL = 'https://itunes.apple.com';
+const ALBUM_COLORS = ['#2a4365', '#22543d', '#742a2a', '#44337a', '#234e52', '#744210'];
+
+const formatDuration = (millis) => {
+  if (!millis || Number.isNaN(millis)) return '0:30';
+  const totalSeconds = Math.floor(millis / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`;
+};
+
+const mapItunesTrack = (item) => ({
+  id: item.trackId,
+  name: item.trackName,
+  artist: item.artistName,
+  albumName: item.collectionName,
+  album_id: item.collectionId,
+  image: item.artworkUrl100?.replace('100x100bb', '600x600bb') || item.artworkUrl100,
+  file: item.previewUrl,
+  desc: item.collectionName ? `${item.artistName} • ${item.collectionName}` : item.artistName,
+  duration: formatDuration(item.trackTimeMillis)
+});
+
+const mapItunesAlbum = (item, index = 0) => ({
+  id: item.collectionId,
+  name: item.collectionName,
+  artist: item.artistName,
+  image: item.artworkUrl100?.replace('100x100bb', '600x600bb') || item.artworkUrl100,
+  desc: `${item.artistName}${item.primaryGenreName ? ` • ${item.primaryGenreName}` : ''}`,
+  bgColor: ALBUM_COLORS[index % ALBUM_COLORS.length]
+});
 
 const getAuthHeaders = () => {
   const token = localStorage.getItem('token');
@@ -48,24 +79,84 @@ export const loginUserApi = async (email, password) => {
   }
 };
 
-export const fetchSongsFromApi = async () => {
+export const fetchItunesSongs = async (query = 'top hits') => {
   try {
-    const response = await fetch(`${API_BASE_URL}/songs`);
-    if (!response.ok) throw new Error('Failed to fetch songs');
-    const data = await response.json();
-    return data.data;
-  } catch (error) {
+    const term = (query || 'top hits').trim();
+    const response = await fetch(
+      `${ITUNES_BASE_URL}/search?term=${encodeURIComponent(term)}&media=music&entity=song&limit=24`
+    );
+    if (!response.ok) throw new Error('Failed to fetch from iTunes');
+    const json = await response.json();
+    return (json.results || [])
+      .filter((item) => item.wrapperType === 'track' && item.previewUrl && item.trackName)
+      .map(mapItunesTrack);
+  } catch {
     return null;
   }
 };
 
-export const fetchAlbumsFromApi = async () => {
+export const fetchItunesAlbums = async (query = 'top hits') => {
   try {
-    const response = await fetch(`${API_BASE_URL}/albums`);
+    const term = (query || 'top hits').trim();
+    const response = await fetch(
+      `${ITUNES_BASE_URL}/search?term=${encodeURIComponent(term)}&media=music&entity=album&limit=12`
+    );
+    if (!response.ok) throw new Error('Failed to fetch albums from iTunes');
+    const json = await response.json();
+    return (json.results || [])
+      .filter((item) => item.wrapperType === 'collection' && item.collectionName)
+      .map((item, idx) => mapItunesAlbum(item, idx));
+  } catch {
+    return null;
+  }
+};
+
+export const fetchItunesAlbumSongs = async (albumId) => {
+  try {
+    const response = await fetch(
+      `${ITUNES_BASE_URL}/lookup?id=${encodeURIComponent(albumId)}&entity=song`
+    );
+    if (!response.ok) throw new Error('Failed to fetch album songs from iTunes');
+    const json = await response.json();
+    return (json.results || [])
+      .filter((item) => item.wrapperType === 'track' && item.previewUrl && item.trackName)
+      .map(mapItunesTrack);
+  } catch {
+    return null;
+  }
+};
+
+export const fetchSongsFromApi = async (query = '') => {
+  try {
+    const qs = query ? `?q=${encodeURIComponent(query)}` : '';
+    const response = await fetch(`${API_BASE_URL}/songs${qs}`);
+    if (!response.ok) throw new Error('Failed to fetch songs');
+    const data = await response.json();
+    return data.data;
+  } catch {
+    return null;
+  }
+};
+
+export const fetchAlbumsFromApi = async (query = '') => {
+  try {
+    const qs = query ? `?q=${encodeURIComponent(query)}` : '';
+    const response = await fetch(`${API_BASE_URL}/albums${qs}`);
     if (!response.ok) throw new Error('Failed to fetch albums');
     const data = await response.json();
     return data.data;
-  } catch (error) {
+  } catch {
+    return null;
+  }
+};
+
+export const fetchAlbumSongsFromApi = async (albumId) => {
+  try {
+    const response = await fetch(`${API_BASE_URL}/songs?albumId=${encodeURIComponent(albumId)}`);
+    if (!response.ok) throw new Error('Failed to fetch album songs');
+    const data = await response.json();
+    return data.data;
+  } catch {
     return null;
   }
 };
