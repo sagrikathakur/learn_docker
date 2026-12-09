@@ -1,0 +1,23 @@
+# Hot-reload development override:
+# docker compose -f docker-compose.yml -f compose.dev.yml up --build
+
+services:
+  server:
+    command: npm run dev
+    volumes:
+      - ./server:/app
+      - /app/node_modules
+
+  client:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+      target: builder
+    command: npm run dev -- --host 0.0.0.0 --port 5173
+    ports:
+      - "5173:5173"
+    environment:
+      - API_PROXY_TARGET=http://server:5000
+    volumes:
+      - ./client:/app
+      - /app/node_modules

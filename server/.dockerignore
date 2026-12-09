@@ -1,5 +1,8 @@
 node_modules
 .env
+.env.*
+!.env.example
 .git
-npm-debug.log
-.Dockerfile
+npm-debug.log*
+Dockerfile
+.dockerignore

@@ -5,11 +5,11 @@ dotenv.config();
 
 const { Pool } = pkg;
 
+const useSsl = process.env.DB_SSL !== 'false';
+
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: {
-    rejectUnauthorized: false
-  }
+  ...(useSsl ? { ssl: { rejectUnauthorized: false } } : {})
 });
 
 pool.on('connect', () => {
