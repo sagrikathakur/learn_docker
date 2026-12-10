@@ -20,6 +20,7 @@ services:
     restart: unless-stopped
 
   server:
+    image: spotify-server
     build:
       context: ./server
       dockerfile: Dockerfile
@@ -43,6 +44,7 @@ services:
       start_period: 10s
 
   client:
+    image: spotify-client
     build:
       context: ./client
       dockerfile: Dockerfile
